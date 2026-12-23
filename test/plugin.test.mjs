@@ -1,0 +1,149 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { HollowPlugin, PROVIDER, BASE, windowFromUsage, nextUtcMidnight } from "../src/index.mjs";
+
+const json = (body, status = 200, headers = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
+
+const account = { type: "api", key: "sk-test" };
+
+test("config declares the hollow provider with the free models", async () => {
+  const plugin = await HollowPlugin({}, { fetchImpl: async () => json({}) });
+  const cfg = {};
+  await plugin.config(cfg);
+  assert.equal(PROVIDER, "hollow");
+  assert.equal(BASE, "https://hollow.kz.ci/v1");
+  assert.deepEqual(Object.keys(cfg.provider[PROVIDER].models), [
+    "gpt-6-luna",
+    "gpt-6.1-sol",
+    "gpt-6.2-sol",
+    "gpt-6.3-astra",
+  ]);
+  assert.equal(plugin.auth.maxConcurrency, 10);
+});
+
+test("authorize saves a good key and refuses a rejected one", async () => {
+  const ok = await HollowPlugin({}, { fetchImpl: async () => json({ data: [] }) });
+  assert.deepEqual(await ok.auth.methods[0].authorize({ key: " sk-good " }), {
+    type: "success",
+    key: "sk-good",
+    metadata: {},
+  });
+  const bad = await HollowPlugin(
+    {},
+    { fetchImpl: async () => json({ error: { message: "Invalid token" } }, 401) },
+  );
+  const refused = await bad.auth.methods[0].authorize({ key: "sk-bad" });
+  assert.equal(refused.type, "failed");
+  assert.match(refused.error, /Invalid token/);
+  const down = await HollowPlugin(
+    {},
+    {
+      fetchImpl: async () => {
+        throw new Error("down");
+      },
+    },
+  );
+  assert.equal((await down.auth.methods[0].authorize({ key: "sk-x" })).type, "success");
+});
+
+test("usage reads the server's quota and converts to USD", async () => {
+  const plugin = await HollowPlugin(
+    {},
+    {
+      fetchImpl: async (url) => {
+        assert.match(String(url), /\/api\/usage\/token\/$/);
+        return json({
+          success: true,
+          data: {
+            name: "default",
+            total_granted: 250_000_000, // $500
+            total_used: 50_000_000, // $100
+            total_available: 200_000_000, // $400
+            unlimited_quota: false,
+          },
+        });
+      },
+    },
+  );
+  const usage = await plugin.auth.usage(async () => account);
+  assert.equal(usage.windows[0].amount, 100);
+  assert.equal(usage.windows[0].limit, 500);
+  assert.equal(usage.windows[0].used, 20);
+  assert.match(usage.windows[0].display, /\$400 left of \$500/);
+});
+
+test("extra balance fields surface in the display line", () => {
+  const w = windowFromUsage({
+    total_granted: 275_000_000,
+    total_used: 0,
+    total_available: 275_000_000,
+    gold_balance: 12.5,
+    daily_used: 3,
+  });
+  assert.equal(w.limit, 550);
+  assert.match(w.display, /gold_balance: 12\.5/);
+  assert.match(w.display, /daily_used: 3/);
+});
+
+test("unlimited quota shows a display window, no made-up percent", () => {
+  const w = windowFromUsage({ unlimited_quota: true });
+  assert.equal(w.used, undefined);
+  assert.match(w.display, /Unlimited/);
+});
+
+test("insufficient balance benches the account until UTC midnight; 429 passes", async () => {
+  const plugin = await HollowPlugin(
+    {},
+    {
+      fetchImpl: async (url) =>
+        String(url).includes("astra")
+          ? json({ error: { message: "rate limited" } }, 429, { "retry-after": "20" })
+          : json({ error: { message: "Insufficient balance" } }, 403),
+    },
+  );
+  const loaded = await plugin.auth.loader(async () => account);
+  const spent = await loaded.fetch(`${BASE}/chat/completions`, { method: "POST", body: "{}" });
+  const retry = Number(spent.headers.get("retry-after"));
+  const until = (nextUtcMidnight().getTime() - Date.now()) / 1000;
+  assert.ok(retry > until - 5 && retry <= until + 1, `retry-after ${retry} ≈ ${until}`);
+  const limited = await loaded.fetch(`${BASE}/chat/completions?astra=1`, { method: "POST", body: "{}" });
+  assert.equal(limited.headers.get("retry-after"), "20");
+});
+
+test("models come from the account listing, free shapes kept", async () => {
+  const plugin = await HollowPlugin(
+    {},
+    {
+      fetchImpl: async () =>
+        json({ data: [{ id: "gpt-6.2-sol" }, { id: "claude-opus-5" }] }),
+    },
+  );
+  const cfg = {};
+  await plugin.config(cfg);
+  const models = await plugin.provider.models(
+    { models: cfg.provider[PROVIDER].models },
+    { auth: account },
+  );
+  assert.deepEqual(Object.keys(models), ["gpt-6.2-sol", "claude-opus-5"]);
+  assert.equal(models["gpt-6.2-sol"].cost.input, 3.0);
+  assert.equal(models["claude-opus-5"].limit.context, 2_000_000);
+});
+
+test("usage with no account is empty; unreachable shows placeholder", async () => {
+  const plugin = await HollowPlugin(
+    {},
+    {
+      fetchImpl: async () => {
+        throw new Error("down");
+      },
+    },
+  );
+  assert.deepEqual(await plugin.auth.usage(async () => null), {});
+  const usage = await plugin.auth.usage(async () => account);
+  assert.match(usage.windows[0].display, /\$500 daily/);
+});
