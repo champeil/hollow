@@ -147,3 +147,16 @@ test("usage with no account is empty; unreachable shows placeholder", async () =
   const usage = await plugin.auth.usage(async () => account);
   assert.match(usage.windows[0].display, /\$500 daily/);
 });
+
+test("unlimited token reads the account balance from user_quota", () => {
+  const w = windowFromUsage({
+    unlimited_quota: true,
+    total_granted: 0,
+    total_used: 19,
+    total_available: -19,
+    user_quota: { total_available: 262_499_981, total_used: 19 },
+  });
+  assert.equal(w.limit, 525);
+  assert.equal(w.amount, 0);
+  assert.match(w.display, /\$525 left of \$525/);
+});
