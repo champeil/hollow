@@ -74,6 +74,27 @@ export function windowFromUsage(data, now = new Date()) {
     .filter(([k, v]) => /daily|gold|bonus|extra|referral|balance/i.test(k) && num(v) !== null)
     .map(([k, v]) => `${k}: ${v}`);
   const suffix = extras.length ? ` (${extras.join(", ")})` : "";
+  // The token itself is usually unlimited; the money lives on the
+  // account, which this fork reports as data.user_quota (verified with a
+  // real key 2026-12-23: total_available 262,499,981 quota = $525.00,
+  // the $500 daily allowance plus $25 extra). Prefer it whenever present.
+  const account = data.user_quota;
+  if (account && num(account.total_available) !== null) {
+    const avail = num(account.total_available);
+    const spent = num(account.total_used) ?? 0;
+    const limit = usd(avail + spent);
+    const amount = usd(spent);
+    return {
+      name: "Balance (USD)",
+      span: 86400,
+      resetsAt,
+      unit: "USD",
+      amount,
+      limit,
+      ...(limit > 0 ? { used: (amount / limit) * 100 } : {}),
+      display: `$${usd(avail)} left of $${limit} ($${DAILY_USD} daily free allowance + extra balance, resets 00:00 UTC)${suffix}.`,
+    };
+  }
   if (data.unlimited_quota) {
     return {
       name: "Balance (USD)",
