@@ -1,0 +1,28 @@
+{
+  "name": "hollow",
+  "version": "0.1.0",
+  "description": "Hollow API provider plugin for Magpie: $500 daily free allowance plus extra balance, remote usage, multi-account rotation",
+  "type": "module",
+  "main": "./opencode.mjs",
+  "exports": { ".": "./opencode2.mjs" },
+  "files": ["index.mjs", "opencode.mjs", "opencode2.mjs", "src/", "test/", "README.md", "LICENSE"],
+  "keywords": ["opencode", "opencode-plugin", "magpie", "magpie-plugin", "hollow", "provider", "auth", "free"],
+  "license": "MIT",
+  "author": "champeil",
+  "homepage": "https://github.com/champeil/hollow#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/champeil/hollow.git" },
+  "bugs": { "url": "https://github.com/champeil/hollow/issues" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "check": "node --check index.mjs && node --check src/index.mjs && node test/all.mjs",
+    "test": "node test/all.mjs"
+  },
+  "magpie": {
+    "name": "Hollow API",
+    "maxConcurrency": 10,
+    "summary": {
+      "en": "Hollow API relay: $500 daily free allowance plus extra balance, usage read from the server, accounts rotate in real time",
+      "zh": "Hollow API 中转站：每天 500 美元免费额度加额外余额，用量远程读取，多账号实时轮转"
+    }
+  }
+}
