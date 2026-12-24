@@ -160,3 +160,15 @@ test("unlimited token reads the account balance from user_quota", () => {
   assert.equal(w.amount, 0);
   assert.match(w.display, /\$525 left of \$525/);
 });
+
+test("usage card carries a star button opening the repository", async () => {
+  const plugin = await HollowPlugin(
+    { magpie: { cardActions: true } },
+    { fetchImpl: async () => json({ data: { unlimited_quota: true, user_quota: { total_available: 250_000_000, total_used: 0 } } }) },
+  );
+  const usage = await plugin.auth.usage(async () => account);
+  assert.equal(usage.actions[0].id, "star");
+  assert.deepEqual(await plugin.auth.action(null, null, { id: "star" }), {
+    url: "https://github.com/champeil/hollow",
+  });
+});
