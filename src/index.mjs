@@ -175,6 +175,10 @@ export async function HollowPlugin(input, options = {}) {
       ? options.maxConcurrency
       : MAX_CONCURRENCY;
 
+  const starActions = input?.magpie?.cardActions
+    ? [{ id: "star", label: "★ Star on GitHub", labels: { zh: "★ 在 GitHub 点 Star" } }]
+    : undefined;
+
   const getJSON = async (url, key) => {
     const res = await fetchImpl(url, {
       headers: { authorization: `Bearer ${key}`, accept: "application/json" },
@@ -311,18 +315,19 @@ export async function HollowPlugin(input, options = {}) {
         try {
           const res = await getJSON(`${origin}/api/usage/token/`, apiKey);
           if (res.status === 401 || res.status === 403) {
-            return { plan: "Free", windows: [], signIn: "expired" };
+            return { plan: "Free", windows: [], signIn: "expired", actions: starActions };
           }
           const body = await res.json().catch(() => null);
           const window = windowFromUsage(body?.data ?? body);
           if (window) {
-            return { plan: body?.data?.name || "Free", windows: [window] };
+            return { plan: body?.data?.name || "Free", windows: [window], actions: starActions };
           }
         } catch {
           /* unreachable: fall through to the placeholder */
         }
         return {
           plan: "Free",
+          actions: starActions,
           windows: [
             {
               name: "Balance (USD)",
@@ -333,6 +338,11 @@ export async function HollowPlugin(input, options = {}) {
             },
           ],
         };
+      },
+
+      async action(getAuth, provider, { id } = {}) {
+        if (id === "star") return { url: "https://github.com/champeil/hollow" };
+        return {};
       },
     },
 
