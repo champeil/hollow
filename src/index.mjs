@@ -1,7 +1,7 @@
 // Hollow API provider plugin for magpie.
 //
-// Hollow (https://hollow.kz.ci) is a new-api based relay: OpenAI-compatible
-// /v1, keys prefixed sk-, a $500 daily free allowance resetting 00:00 UTC
+// Hollow (https://hollowapi.cv) is a new-api based relay: OpenAI-compatible
+// /v1, keys prefixed sk-, a daily free allowance resetting 00:00 UTC
 // plus whatever extra balance the account holds (referral credit, Gold
 // balance for Premium models). Unlike MegaSeek it DOES expose usage
 // remotely: GET /api/usage/token/ with the API key returns the token's
@@ -14,15 +14,15 @@
 // account, usage windows order them, and a 402/403 insufficient-balance
 // answer gains a Retry-After to the next UTC midnight so a spent account
 // sits out until the daily reset while the next account takes over. A
-// 429 (upstream concurrency, or gpt-6.3-astra's 3 RPM) passes through
+// 429 (upstream concurrency, upstream spikes) passes through
 // untouched — benching an account for the day over a minute-limit would
 // waste the allowance.
 
 export const PROVIDER = "hollow";
-export const ORIGIN = "https://hollow.kz.ci";
-export const BASE = "https://hollow.kz.ci/v1";
+export const ORIGIN = "https://hollowapi.cv";
+export const BASE = "https://hollowapi.cv/v1";
 export const QUOTA_PER_USD = 500_000;
-export const DAILY_USD = 500;
+export const DAILY_USD = 100; // docs figure; announcements have said $250 — display text avoids asserting it
 
 // The gateway declares no rate limit; 10 concurrent per account keeps a
 // burst from collecting upstream 429s. Option `maxConcurrency` overrides.
@@ -32,15 +32,19 @@ const TIMEOUT_MS = 15_000;
 const CONTEXT = 2_000_000; // virtual window every model advertises
 const OUTPUT = 131_072;
 
-// Free (default) group models and their announced base rates (USD / 1M
-// tokens, 2026-12-22 announcements; dynamic load multipliers 1x/1.5x/2.5x
-// apply upstream, so these are floors, not bills). Premium/Gold models
-// arrive through the account's own /v1/models listing.
+// Free (default) group models at hollowapi.cv (checked 2026-12-29 via
+// /api/pricing; costs are model_ratio x $2 / 1M input, output scaled by
+// completion_ratio). Premium/Gold models arrive through the account's
+// own /v1/models listing.
 const FREE_MODELS = {
-  "gpt-6-luna": { name: "GPT-6 Luna (free)", cost: { input: 0.8, output: 4.8 } },
-  "gpt-6.1-sol": { name: "GPT-6.1 Sol (free)", cost: { input: 1.6, output: 9.6 } },
-  "gpt-6.2-sol": { name: "GPT-6.2 Sol (free)", cost: { input: 3.0, output: 18.0 } },
-  "gpt-6.3-astra": { name: "GPT-6.3 Astra (free, $90/day, 3 RPM)", cost: { input: 25.0, output: 100.0 } },
+  "gpt-6-luna": { name: "GPT-6 Luna (free)", cost: { input: 4.0, output: 16.0 } },
+  "gpt-6.1-sol": { name: "GPT-6.1 Sol (free)", cost: { input: 2.5, output: 10.0 } },
+  "gpt-6.2-sol": { name: "GPT-6.2 Sol (free)", cost: { input: 5.0, output: 20.0 } },
+  "gpt-5.4-mini": { name: "GPT-5.4 Mini (free)", cost: { input: 1.0, output: 6.0 } },
+  "claude-haiku-5-5": { name: "Claude Haiku 5.5 (free)", cost: { input: 1.0, output: 2.0 } },
+  "mistral-small-2603": { name: "Mistral Small 2603 (free)", cost: { input: 0.5, output: 1.5 } },
+  "tinfoil/gemma4-31b": { name: "Gemma 4 31B (free)", cost: { input: 0.5, output: 0.5 } },
+  "tinfoil/gpt-oss-120b": { name: "GPT-OSS 120B (free)", cost: { input: 0.5, output: 0.5 } },
 };
 
 export function keyOf(auth) {
@@ -60,7 +64,7 @@ const num = (v) => {
 const usd = (quota) => Math.round((quota / QUOTA_PER_USD) * 100) / 100;
 
 // One usage window from a /api/usage/token/ payload. Exported for tests.
-// The daily $500 and any extra balance both land in the token's granted
+// The daily allowance and any extra balance both land in the token's granted
 // quota as far as new-api reports it; fields beyond the standard four
 // (a fork may add daily/gold/bonus figures) are surfaced in the display
 // line rather than dropped, until a real account shows their names.
@@ -92,7 +96,7 @@ export function windowFromUsage(data, now = new Date()) {
       amount,
       limit,
       ...(limit > 0 ? { used: (amount / limit) * 100 } : {}),
-      display: `$${usd(avail)} left of $${limit} ($${DAILY_USD} daily free allowance + extra balance, resets 00:00 UTC)${suffix}.`,
+      display: `$${usd(avail)} left of $${limit} (daily free allowance + extra balance, resets 00:00 UTC)${suffix}.`,
     };
   }
   if (data.unlimited_quota) {
@@ -101,7 +105,7 @@ export function windowFromUsage(data, now = new Date()) {
       span: 86400,
       resetsAt,
       unit: "USD",
-      display: `Unlimited token quota; $${DAILY_USD} daily free allowance resets 00:00 UTC${suffix}.`,
+      display: `Unlimited token quota; daily free allowance resets 00:00 UTC${suffix}.`,
     };
   }
   if (granted === null && available === null) return null;
@@ -115,7 +119,7 @@ export function windowFromUsage(data, now = new Date()) {
     amount,
     limit,
     ...(limit > 0 ? { used: (amount / limit) * 100 } : {}),
-    display: `$${usd(available ?? Math.max(0, (granted ?? 0) - (used ?? 0)))} left of $${limit}; $${DAILY_USD} daily free allowance resets 00:00 UTC${suffix}.`,
+    display: `$${usd(available ?? Math.max(0, (granted ?? 0) - (used ?? 0)))} left of $${limit}; daily free allowance resets 00:00 UTC${suffix}.`,
   };
 }
 
@@ -235,7 +239,7 @@ export async function HollowPlugin(input, options = {}) {
                 }
                 return {
                   type: "failed",
-                  error: message || `The key was refused (HTTP ${res.status}). Check it at hollow.kz.ci/keys.`,
+                  error: message || `The key was refused (HTTP ${res.status}). Check it at hollowapi.cv/keys.`,
                 };
               }
               try {
@@ -334,7 +338,7 @@ export async function HollowPlugin(input, options = {}) {
               span: 86400,
               resetsAt: nextUtcMidnight().toISOString(),
               unit: "USD",
-              display: `$${DAILY_USD} daily free allowance, resetting 00:00 UTC. Usage could not be read just now.`,
+              display: `Daily free allowance, resetting 00:00 UTC. Usage could not be read just now.`,
             },
           ],
         };
