@@ -16,12 +16,16 @@ test("config declares the hollow provider with the free models", async () => {
   const cfg = {};
   await plugin.config(cfg);
   assert.equal(PROVIDER, "hollow");
-  assert.equal(BASE, "https://hollow.kz.ci/v1");
+  assert.equal(BASE, "https://hollowapi.cv/v1");
   assert.deepEqual(Object.keys(cfg.provider[PROVIDER].models), [
     "gpt-6-luna",
     "gpt-6.1-sol",
     "gpt-6.2-sol",
-    "gpt-6.3-astra",
+    "gpt-5.4-mini",
+    "claude-haiku-5-5",
+    "mistral-small-2603",
+    "tinfoil/gemma4-31b",
+    "tinfoil/gpt-oss-120b",
   ]);
   assert.equal(plugin.auth.maxConcurrency, 10);
 });
@@ -130,7 +134,7 @@ test("models come from the account listing, free shapes kept", async () => {
     { auth: account },
   );
   assert.deepEqual(Object.keys(models), ["gpt-6.2-sol", "claude-opus-5"]);
-  assert.equal(models["gpt-6.2-sol"].cost.input, 3.0);
+  assert.equal(models["gpt-6.2-sol"].cost.input, 5.0);
   assert.equal(models["claude-opus-5"].limit.context, 2_000_000);
 });
 
@@ -145,7 +149,7 @@ test("usage with no account is empty; unreachable shows placeholder", async () =
   );
   assert.deepEqual(await plugin.auth.usage(async () => null), {});
   const usage = await plugin.auth.usage(async () => account);
-  assert.match(usage.windows[0].display, /\$500 daily/);
+  assert.match(usage.windows[0].display, /Daily free allowance/);
 });
 
 test("unlimited token reads the account balance from user_quota", () => {
