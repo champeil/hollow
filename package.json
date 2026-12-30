@@ -1,6 +1,6 @@
 {
   "name": "hollow",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Hollow API provider plugin for Magpie: daily free allowance plus extra balance, remote usage, multi-account rotation",
   "type": "module",
   "main": "./opencode.mjs",
