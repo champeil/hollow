@@ -18,14 +18,14 @@ test("config declares the hollow provider with the free models", async () => {
   assert.equal(PROVIDER, "hollow");
   assert.equal(BASE, "https://hollowapi.cv/v1");
   assert.deepEqual(Object.keys(cfg.provider[PROVIDER].models), [
-    "gpt-6-luna",
-    "gpt-6.1-sol",
-    "gpt-6.2-sol",
-    "gpt-5.4-mini",
-    "claude-haiku-5-5",
-    "mistral-small-2603",
-    "tinfoil/gemma4-31b",
-    "tinfoil/gpt-oss-120b",
+    "hollow-gpt-6-luna",
+    "hollow-gpt-6.1-sol",
+    "hollow-gpt-6.2-sol",
+    "hollow-gpt-5.4-mini",
+    "hollow-claude-haiku-5-5",
+    "hollow-mistral-small-2603",
+    "hollow-tinfoil-gemma4-31b",
+    "hollow-tinfoil-gpt-oss-120b",
   ]);
   assert.equal(plugin.auth.maxConcurrency, 10);
 });
@@ -133,9 +133,11 @@ test("models come from the account listing, free shapes kept", async () => {
     { models: cfg.provider[PROVIDER].models },
     { auth: account },
   );
-  assert.deepEqual(Object.keys(models), ["gpt-6.2-sol", "claude-opus-5"]);
-  assert.equal(models["gpt-6.2-sol"].cost.input, 5.0);
-  assert.equal(models["claude-opus-5"].limit.context, 2_000_000);
+  assert.deepEqual(Object.keys(models), ["hollow-gpt-6.2-sol", "hollow-claude-opus-5"]);
+  assert.equal(models["hollow-gpt-6.2-sol"].cost.input, 5.0);
+  assert.equal(models["hollow-gpt-6.2-sol"].api.id, "gpt-6.2-sol");
+  assert.ok(models["hollow-claude-opus-5"].cost.input > 0, "unknown models must not look free");
+  assert.equal(models["hollow-claude-opus-5"].limit.context, 2_000_000);
 });
 
 test("usage with no account is empty; unreachable shows placeholder", async () => {
