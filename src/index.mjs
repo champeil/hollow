@@ -123,10 +123,18 @@ export function windowFromUsage(data, now = new Date()) {
   };
 }
 
+// Model keys are prefixed so they cannot collide with the same model
+// id served by another provider: magpie auto-groups a model id that
+// two or more providers serve (auto-<model>) and rotates between
+// them, which made installing this plugin hijack a pinned model.
+// The upstream id stays in `id` / `api.id`, so requests are unchanged.
+export const modelKey = (id) => `hollow-${String(id).replaceAll("/", "-")}`;
+
 function configModels() {
   const out = {};
   for (const [id, m] of Object.entries(FREE_MODELS)) {
-    out[id] = {
+    out[modelKey(id)] = {
+      id,
       name: m.name,
       limit: { context: CONTEXT, output: OUTPUT },
       reasoning: true,
@@ -142,7 +150,7 @@ function configModels() {
 function fullModel(id, baseURL) {
   const known = FREE_MODELS[id];
   return {
-    id,
+    id: modelKey(id),
     providerID: PROVIDER,
     name: known?.name ?? id,
     api: { id, url: baseURL, npm: "@ai-sdk/openai-compatible" },
@@ -150,8 +158,10 @@ function fullModel(id, baseURL) {
     headers: {},
     options: {},
     cost: {
-      input: known?.cost.input ?? 0,
-      output: known?.cost.output ?? 0,
+      // Unknown (Premium/Gold) models must not look free: a zero cost
+      // makes magpie's Free-first routing pick them over paid models.
+      input: known?.cost.input ?? 5,
+      output: known?.cost.output ?? 20,
       cache: { read: 0, write: 0 },
     },
     limit: { context: CONTEXT, output: OUTPUT },
@@ -363,7 +373,7 @@ export async function HollowPlugin(input, options = {}) {
           const ids = (body?.data ?? []).map((m) => m?.id).filter((id) => typeof id === "string" && id);
           if (!ids.length) return provider.models;
           const out = {};
-          for (const id of ids) out[id] = fullModel(id, baseURL);
+          for (const id of ids) out[modelKey(id)] = fullModel(id, baseURL);
           return out;
         } catch {
           return provider.models;
